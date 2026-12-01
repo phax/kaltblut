@@ -37,12 +37,13 @@ The CLI fat JAR comes out of `mvn clean package` at
 `com.helger.kaltblut.cli.KaltblutMain`; subcommands are `inspect`, `extract`, `attachments`,
 `validate`.
 
-Docker image `phelger/kaltblut` of the CLI: `kaltblut-cli/Dockerfile` (Temurin 25 JRE, copies
-`target/kaltblut-cli-full.jar`, working directory `/data`) built with `docker/build.sh`
-(`snapshot [--mvn] [--push]` / `release <version>`). Snapshots use the local fat JAR; releases always
-download `kaltblut-cli-<version>-shaded.jar` from the GitHub release of the tag
-`kaltblut-parent-pom-<version>`, so that asset must be attached to every release. The fat JAR name
-has no version, so the script checks the version via the JAR manifest's `Implementation-Version`.
+Docker image `phelger/kaltblut` of the CLI: `kaltblut-cli/Dockerfile` (Temurin 25 JRE, working
+directory `/data`) built with `docker/build.sh [version]` (released versions only; the
+default version is a constant in the script - bump it on release). The Dockerfile
+(build argument `VERSION`, required) always downloads `kaltblut-cli-<version>-shaded.jar` from the
+GitHub release of the tag `kaltblut-parent-pom-<version>`, so that asset must be attached to every
+release. Never build an image from the local `target/` - local files (e.g. private configuration)
+would end up in a public image. The image build has a training run for the JDK 25 AOT cache (`-XX:AOTCacheOutput`, used via `-XX:AOTCache` in the `ENTRYPOINT`; its JVM options must stay identical to those of the `ENTRYPOINT`), with `kaltblut-testfiles/.../zugferd/2.0.1/zugferd_2p0_EN16931_Einfach.pdf` downloaded from the release tag on GitHub - moving or renaming them breaks the image build.
 
 ## Module layout & dependency direction
 

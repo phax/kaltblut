@@ -319,19 +319,12 @@ Only files below the mounted folder are visible, and output directories must be 
 client is the exit code of `docker run`. Telemetry is enabled the same way as for the JAR, by passing the
 environment variables with `-e` (e.g. `-e OTEL_ENABLED=true -e OTEL_EXPORTER_OTLP_ENDPOINT=...`).
 
-`docker/build.sh` builds the image:
-
-| Call | Builds |
-|------|--------|
-| `docker/build.sh snapshot [--mvn]` | The current `-SNAPSHOT` version for this machine, loaded into the local Docker, tagged `<version>` and `snapshot`, smoke tested |
-| `docker/build.sh snapshot --push [--mvn]` | The same for linux/amd64 and linux/arm64, pushed |
-| `docker/build.sh release <version>` | A released version for linux/amd64 and linux/arm64, smoke tested, pushed, tagged `<version>` and `latest` |
-
-A snapshot image uses the local fat JAR: `--mvn` builds it first; without it,
-`kaltblut-cli/target/kaltblut-cli-full.jar` must be the JAR of the version in `pom.xml` (checked via its manifest).
-A release image always uses the JAR of the GitHub release: `kaltblut-cli-<version>-shaded.jar`, attached to the
-release of the tag `kaltblut-parent-pom-<version>`. `IMAGE` overrides the image name `phelger/kaltblut`. Pushing
-needs a `docker login` first.
+`docker/build.sh [version]` (run from `docker/`) builds the image `phelger/kaltblut` of a released version for linux/amd64 and
+linux/arm64 and pushes it, tagged `<version>` and `latest`; without the parameter, the version set in the script is used.
+The `Dockerfile` (build argument `VERSION`, required) always downloads `kaltblut-cli-<version>-shaded.jar` from the GitHub
+release of the tag `kaltblut-parent-pom-<version>`. A local build is never used, so that no local files end up in the image.
+Pushing needs a `docker login` first. The image contains an AOT cache of JDK 25 (classes loaded and linked ahead of time), created when the image is built
+by a training run (a validation of a ZUGFeRD PDF of the release) - every run starts considerably faster.
 
 ## Building
 
@@ -458,6 +451,11 @@ Apache License, Version 2.0.
 v1.0.1 - work in progress
 * Added a Docker image `phelger/kaltblut` for the command line client (`kaltblut-cli/Dockerfile`, built with `docker/build.sh`).
   See [#3](https://github.com/phax/kaltblut/issues/3)
+* **Security: the Docker image now blocks the 16 compromised eMudhra intermediate CA certificates.**
+* The Docker image contains an AOT cache of JDK 25, created by a training run when the image is built, so that every run starts considerably faster
+* Fixed the Docker image for a non-root user (`--user`): the folder of the JAR was not accessible
+* The Docker image sets `-Djava.security.egd=file:/dev/urandom`, `-XX:MinRAMPercentage=50 -XX:MaxRAMPercentage=80` (the heap follows a memory limit of the container) and the label `org.opencontainers.image.version`
+* The Docker image is only built from the JAR of the GitHub release (`docker/build.sh <version>`); the snapshot builds from the local `target/` were removed
 
 v1.0.0 - 2026-11-18
 * Added opt-in country auto-detection from the embedded invoice XML (`HybridValidatorSettings.setReadXmlContext`, CLI `--read-xml-context`).
