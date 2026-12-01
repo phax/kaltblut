@@ -38,7 +38,7 @@ The CLI fat JAR comes out of `mvn clean package` at
 `validate`.
 
 Docker image `phelger/kaltblut` of the CLI: `kaltblut-cli/Dockerfile` (Temurin 25 JRE, working
-directory `/data`) built with `docker/build.sh [version]` (released versions only; the
+directory `/data`) built with `docker/build-all.sh [version]` (released versions only; the
 default version is a constant in the script - bump it on release). The Dockerfile
 (build argument `VERSION`, required) always downloads `kaltblut-cli-<version>-shaded.jar` from the
 GitHub release of the tag `kaltblut-parent-pom-<version>`, so that asset must be attached to every

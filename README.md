@@ -319,7 +319,7 @@ Only files below the mounted folder are visible, and output directories must be 
 client is the exit code of `docker run`. Telemetry is enabled the same way as for the JAR, by passing the
 environment variables with `-e` (e.g. `-e OTEL_ENABLED=true -e OTEL_EXPORTER_OTLP_ENDPOINT=...`).
 
-`docker/build.sh [version]` (run from `docker/`) builds the image `phelger/kaltblut` of a released version for linux/amd64 and
+`docker/build-all.sh [version]` (run from `docker/`) builds the image `phelger/kaltblut` of a released version for linux/amd64 and
 linux/arm64 and pushes it, tagged `<version>` and `latest`; without the parameter, the version set in the script is used.
 The `Dockerfile` (build argument `VERSION`, required) always downloads `kaltblut-cli-<version>-shaded.jar` from the GitHub
 release of the tag `kaltblut-parent-pom-<version>`. A local build is never used, so that no local files end up in the image.
@@ -449,13 +449,13 @@ Apache License, Version 2.0.
 ## News and Noteworthy
 
 v1.0.1 - work in progress
-* Added a Docker image `phelger/kaltblut` for the command line client (`kaltblut-cli/Dockerfile`, built with `docker/build.sh`).
+* Added a Docker image `phelger/kaltblut` for the command line client (`kaltblut-cli/Dockerfile`, built with `docker/build-all.sh`).
   See [#3](https://github.com/phax/kaltblut/issues/3)
 * **Security: the Docker image now blocks the 16 compromised eMudhra intermediate CA certificates.**
 * The Docker image contains an AOT cache of JDK 25, created by a training run when the image is built, so that every run starts considerably faster
 * Fixed the Docker image for a non-root user (`--user`): the folder of the JAR was not accessible
 * The Docker image sets `-Djava.security.egd=file:/dev/urandom`, `-XX:MinRAMPercentage=50 -XX:MaxRAMPercentage=80` (the heap follows a memory limit of the container) and the label `org.opencontainers.image.version`
-* The Docker image is only built from the JAR of the GitHub release (`docker/build.sh <version>`); the snapshot builds from the local `target/` were removed
+* The Docker image is only built from the JAR of the GitHub release (`docker/build-all.sh <version>`); the snapshot builds from the local `target/` were removed
 
 v1.0.0 - 2026-11-18
 * Added opt-in country auto-detection from the embedded invoice XML (`HybridValidatorSettings.setReadXmlContext`, CLI `--read-xml-context`).

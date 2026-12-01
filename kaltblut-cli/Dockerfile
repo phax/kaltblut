@@ -17,7 +17,7 @@
 
 # Dockerfile for the Kaltblut command line client
 # Downloads the shaded JAR of a released version from the GitHub release - a local build is never used.
-#   docker build --build-arg VERSION=<version> .   (or use docker/build.sh)
+#   docker build --build-arg VERSION=<version> .   (or use docker/build-all.sh)
 
 FROM eclipse-temurin:25-jre
 
@@ -78,4 +78,10 @@ WORKDIR /data
 
 # Disable the HotSpot Base64 intrinsic as mitigation for CVE-2026-114938 ("Java2Shell")
 # Min/MaxRAMPercentage: the maximum heap if a memory limit is set (below / above 250 MB) - the JVM is the only process
-ENTRYPOINT ["java", "-XX:-UseBASE64Intrinsics", "-Djava.security.egd=file:/dev/urandom", "-XX:MinRAMPercentage=50", "-XX:MaxRAMPercentage=80", "-XX:AOTCache=/opt/kaltblut/kaltblut.aot", "-jar", "/opt/kaltblut/kaltblut-cli.jar"]
+ENTRYPOINT ["java", \
+            "-XX:-UseBASE64Intrinsics", \
+            "-Djava.security.egd=file:/dev/urandom", \
+            "-XX:MinRAMPercentage=50", \
+            "-XX:MaxRAMPercentage=80", \
+            "-XX:AOTCache=/opt/kaltblut/kaltblut.aot", \
+            "-jar", "/opt/kaltblut/kaltblut-cli.jar"]
