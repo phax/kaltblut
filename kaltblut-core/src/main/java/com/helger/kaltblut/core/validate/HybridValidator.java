@@ -18,7 +18,9 @@ package com.helger.kaltblut.core.validate;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ServiceLoader;
+import java.util.Set;
 
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -48,9 +50,10 @@ import com.helger.telemetry.Telemetry;
  * Tier 3 validation: applies the BR-HYBRID-* business rules and (when configured) PDF/A-3
  * validation via the {@link IPdfA3ValidatorSPI} SPI.
  * <p>
- * The rule set follows the Factur-X 1.07.2 / ZUGFeRD 2.3.2 specification, which is the version that
- * first published the rules with identifiers. Earlier spec versions express the same requirements
- * in prose; this validator applies the rules uniformly.
+ * The rule set is selected by the reference date of the settings (see {@link EHybridRuleSet}): the
+ * rules as first numbered in Factur-X 1.07.2 / ZUGFeRD 2.3.2 (unchanged up to 2.5.2), or the
+ * reworked rules of Factur-X 1.10 / ZUGFeRD 2.6 from 2027-01-04. Earlier spec versions express the
+ * same requirements in prose; this validator applies the rules uniformly.
  *
  * @author Philip Helger
  */
@@ -62,6 +65,27 @@ public final class HybridValidator
   private static final String FN_XRECHNUNG = "xrechnung.xml";
   private static final String FN_ZUGFERD_LOWER = "zugferd-invoice.xml";
   private static final String FN_ZUGFERD_MIXED = "ZUGFeRD-invoice.xml";
+
+  // ---- Reserved names of complementary invoice representations (§6.4, BR-HYBRID-20) ----
+  private static final String FN_UBL = "factur-xubl.xml";
+  private static final String FN_EDIFACT = "factur-xedifact.edi";
+
+  /**
+   * The rules that BR-FX-DE-03 downgrades from error to warning for DE↔DE invoices from
+   * {@link EHybridRuleSet#ZUGFERD_2_6} on.
+   */
+  private static final Set <String> BR_FX_DE_03_RULES = Set.of ("BR-HYBRID-03",
+                                                                "BR-HYBRID-04",
+                                                                "BR-HYBRID-05",
+                                                                "BR-HYBRID-06",
+                                                                "BR-HYBRID-07",
+                                                                "BR-HYBRID-08",
+                                                                "BR-HYBRID-09",
+                                                                "BR-HYBRID-14",
+                                                                "BR-HYBRID-17",
+                                                                "BR-HYBRID-21");
+
+  private static final String LOCATION_EMBEDDED_FILES = "/Names/EmbeddedFiles";
 
   private static final Logger LOGGER = LoggerFactory.getLogger (HybridValidator.class);
 
@@ -116,20 +140,23 @@ public final class HybridValidator
   /**
    * Check the profile × country AFRelationship matrix from {@code docs/comparison.md} §5.
    *
+   * @param eSeverity
+   *        the severity of a violation (BR-HYBRID-11 is a warning up to 2.5.2 and an error from 2.6).
    * @return a {@link HybridFinding} if the matrix is violated, or {@code null} if the relationship
    *         is acceptable.
    */
   @Nullable
   private static HybridFinding _checkAfRelationshipMatrix (@NonNull final EZugferdProfile eProfile,
                                                            @NonNull final EAFRelationship eRel,
-                                                           @NonNull final EZugferdCountry eCountry)
+                                                           @NonNull final EZugferdCountry eCountry,
+                                                           @NonNull final EHybridSeverity eSeverity)
   {
     if (eProfile == EZugferdProfile.MINIMUM || eProfile == EZugferdProfile.BASIC_WL)
     {
       // Both FR and DE require Data
       if (eRel != EAFRelationship.DATA)
         return new HybridFinding ("BR-HYBRID-11",
-                                  EHybridSeverity.WARNING,
+                                  eSeverity,
                                   "Profile " +
                                                            eProfile.getID () +
                                                            " expects /AFRelationship 'Data' (got '" +
@@ -143,7 +170,7 @@ public final class HybridValidator
     {
       if (eRel != EAFRelationship.ALTERNATIVE)
         return new HybridFinding ("BR-HYBRID-11",
-                                  EHybridSeverity.WARNING,
+                                  eSeverity,
                                   "Profile " +
                                                            eProfile.getID () +
                                                            " in DE↔DE expects /AFRelationship 'Alternative' (got '" +
@@ -160,7 +187,7 @@ public final class HybridValidator
 
       if (eRel != EAFRelationship.ALTERNATIVE && eRel != EAFRelationship.SOURCE && eRel != EAFRelationship.DATA)
         return new HybridFinding ("BR-HYBRID-11",
-                                  EHybridSeverity.WARNING,
+                                  eSeverity,
                                   "Profile " +
                                                            eProfile.getID () +
                                                            " in FR↔FR expects /AFRelationship 'Alternative', 'Source' or 'Data' (got '" +
@@ -172,7 +199,7 @@ public final class HybridValidator
     // Country OTHER: any of A/S/D is acceptable for these profiles.
     if (eRel != EAFRelationship.ALTERNATIVE && eRel != EAFRelationship.SOURCE && eRel != EAFRelationship.DATA)
       return new HybridFinding ("BR-HYBRID-11",
-                                EHybridSeverity.WARNING,
+                                eSeverity,
                                 "Profile " +
                                                          eProfile.getID () +
                                                          " expects /AFRelationship 'Alternative', 'Source' or 'Data' (got '" +
@@ -215,12 +242,18 @@ public final class HybridValidator
     return aValidator.validatePdfA3 (aSource);
   }
 
+  /**
+   * Apply the BR-HYBRID-* rules that exist in all rule sets, with the severities and scopes of the
+   * given rule set.
+   */
   private static void _applyBrHybrid (@NonNull final ICommonsList <HybridFinding> aOut,
                                       @NonNull final HybridMetadata aMeta,
                                       @NonNull final EZugferdCountry eCountry,
-                                      final boolean bDeCrossBorder)
+                                      final boolean bDeCrossBorder,
+                                      @NonNull final EHybridRuleSet eRuleSet)
   {
     final EZugferdFlavor eFlavor = aMeta.getFlavor ();
+    final boolean bRules26 = eRuleSet.isAtLeast (EHybridRuleSet.ZUGFERD_2_6);
 
     // BR-HYBRID-01 (Information) – informational
     aOut.add (new HybridFinding ("BR-HYBRID-01",
@@ -237,6 +270,13 @@ public final class HybridValidator
                                    "No recognised ZUGFeRD / Factur-X XMP extension schema was found. " +
                                                           "The PDF does not appear to be a hybrid invoice.",
                                    null));
+      // From 2.6 BR-FX-DE-03 downgrades BR-HYBRID-03 in DE↔DE, but not BR-HYBRID-12 - so the
+      // extractability must be reported separately, or a PDF without any invoice XML would pass.
+      if (bRules26 && aMeta.getEmbeddedFileName () == null)
+        aOut.add (new HybridFinding ("BR-HYBRID-12",
+                                     EHybridSeverity.ERROR,
+                                     "No associated invoice file was found on /Catalog/AF. The XML cannot be reliably extracted.",
+                                     "/Catalog/AF"));
       // Without a flavor we cannot meaningfully check the rest of the BR-HYBRID set.
       return;
     }
@@ -245,13 +285,25 @@ public final class HybridValidator
     // Accept the four URIs that historically appear in real-world files.
     final String sURI = aMeta.getNamespaceURI ();
     if (eFlavor == EZugferdFlavor.FACTURX_BR_HYBRID_04)
-      aOut.add (new HybridFinding ("BR-HYBRID-04",
-                                   EHybridSeverity.WARNING,
-                                   "Namespace URI '" +
+    {
+      if (bRules26)
+        aOut.add (new HybridFinding ("BR-HYBRID-04",
+                                     EHybridSeverity.ERROR,
+                                     "Namespace URI '" +
                                                             sURI +
-                                                            "' matches the BR-HYBRID-04 wording but disagrees with §6.3.1 (missing ':invoice' segment). " +
-                                                            "Treat as a known irregularity.",
-                                   "/Metadata"));
+                                                            "' lacks the ':invoice' segment. BR-HYBRID-04 and §6.3.1 require '" +
+                                                            EZugferdFlavor.FACTURX_PRIMARY.getNamespaceURI () +
+                                                            "'.",
+                                     "/Metadata"));
+      else
+        aOut.add (new HybridFinding ("BR-HYBRID-04",
+                                     EHybridSeverity.WARNING,
+                                     "Namespace URI '" +
+                                                              sURI +
+                                                              "' matches the BR-HYBRID-04 wording but disagrees with §6.3.1 (missing ':invoice' segment). " +
+                                                              "Treat as a known irregularity.",
+                                     "/Metadata"));
+    }
 
     // BR-HYBRID-05 (Fatal): namespace prefix MUST be fx (except for the ZUGFeRD legacy schemas
     // where 'zf' is correct).
@@ -310,24 +362,34 @@ public final class HybridValidator
                                      "/Metadata"));
 
     // BR-HYBRID-09 (Fatal): Version from HybridDocumentVersion codelist.
-    // BR-HYBRID-10 (Warning): Version SHOULD be 1.0.
+    // BR-HYBRID-10 (Warning): Version SHOULD be 1.0. From 2.6 only for the Factur-X metadata
+    // convention and not for XRECHNUNG, whose fx:Version is the XRechnung version (e.g. 3.0).
     final String sVersion = aMeta.getXmpVersion ();
     if (sVersion == null)
       aOut.add (new HybridFinding ("BR-HYBRID-09", EHybridSeverity.ERROR, "XMP Version is missing.", "/Metadata"));
     else
       if (!"1.0".equals (sVersion))
-        aOut.add (new HybridFinding ("BR-HYBRID-10",
-                                     EHybridSeverity.WARNING,
-                                     "XMP Version '" + sVersion + "' is not '1.0'.",
-                                     "/Metadata"));
+      {
+        final boolean bVersionRuleApplies = !bRules26 ||
+                                            ((eFlavor == EZugferdFlavor.FACTURX_PRIMARY ||
+                                              eFlavor == EZugferdFlavor.FACTURX_BR_HYBRID_04) &&
+                                             eProfile != EZugferdProfile.XRECHNUNG);
+        if (bVersionRuleApplies)
+          aOut.add (new HybridFinding ("BR-HYBRID-10",
+                                       EHybridSeverity.WARNING,
+                                       "XMP Version '" + sVersion + "' is not '1.0'.",
+                                       "/Metadata"));
+      }
 
-    // BR-HYBRID-11 (Warning): /AFRelationship SHOULD follow the profile × country matrix.
+    // BR-HYBRID-11 (Warning up to 2.5.2, Fatal from 2.6): /AFRelationship must follow the profile ×
+    // country matrix.
+    final EHybridSeverity eSeverityRel = bRules26 ? EHybridSeverity.ERROR : EHybridSeverity.WARNING;
     final EAFRelationship eRel = aMeta.getAFRelationship ();
     if (eRel == null && aMeta.getEmbeddedFileName () != null)
     {
       final String sRawRel = aMeta.getRawAFRelationship ();
       aOut.add (new HybridFinding ("BR-HYBRID-11",
-                                   EHybridSeverity.WARNING,
+                                   eSeverityRel,
                                    sRawRel == null ? "/AFRelationship is missing on the embedded invoice file specification."
                                                    : "/AFRelationship '" +
                                                      sRawRel +
@@ -337,7 +399,7 @@ public final class HybridValidator
     else
       if (eProfile != null && eRel != null)
       {
-        final HybridFinding aRel = _checkAfRelationshipMatrix (eProfile, eRel, eCountry);
+        final HybridFinding aRel = _checkAfRelationshipMatrix (eProfile, eRel, eCountry, eSeverityRel);
         if (aRel != null)
           aOut.add (aRel);
       }
@@ -361,10 +423,11 @@ public final class HybridValidator
                                                           "' is not from the HybridDocumentFilename code list.",
                                    "/Catalog/AF"));
 
-    // BR-HYBRID-14 (Warning): embedded file name SHOULD match fx:DocumentFileName.
+    // BR-HYBRID-14 (Warning up to 2.5.2, Fatal from 2.6): embedded file name must match
+    // fx:DocumentFileName.
     if (sEmbName != null && sXmpFileName != null && !sEmbName.equals (sXmpFileName))
       aOut.add (new HybridFinding ("BR-HYBRID-14",
-                                   EHybridSeverity.WARNING,
+                                   bRules26 ? EHybridSeverity.ERROR : EHybridSeverity.WARNING,
                                    "Embedded file name '" +
                                                             sEmbName +
                                                             "' does not match XMP DocumentFileName '" +
@@ -419,6 +482,180 @@ public final class HybridValidator
                                    EHybridSeverity.ERROR,
                                    "XRECHNUNG reference profile is not permitted for FR↔FR invoices.",
                                    null));
+  }
+
+  /**
+   * Check one additional (non-invoice) attachment against BR-HYBRID-19: permitted format, declared
+   * MIME type present, permitted and matching the actual content.
+   *
+   * @return the finding, or <code>null</code> if the attachment is fine.
+   */
+  @Nullable
+  private static HybridFinding _checkAttachmentFormat (@NonNull final HybridAttachment aAtt)
+  {
+    final String sName = aAtt.getName ();
+    final String sMime = aAtt.getMimeType ();
+    final EHybridAttachmentFormat eDetected = EHybridAttachmentFormat.detectOrNull (aAtt.getBytes ());
+    if (eDetected == null)
+      return new HybridFinding ("BR-HYBRID-19",
+                                EHybridSeverity.ERROR,
+                                "The content of attachment '" +
+                                                       sName +
+                                                       "' is not one of the permitted formats PDF, TXT, GIF, TIFF, JPG, CSV, XML, JSON, XLS, XLSX and ODS.",
+                                LOCATION_EMBEDDED_FILES);
+    if (sMime == null)
+      return new HybridFinding ("BR-HYBRID-19",
+                                EHybridSeverity.ERROR,
+                                "Attachment '" + sName + "' declares no MIME type (/Subtype).",
+                                LOCATION_EMBEDDED_FILES);
+
+    final EHybridAttachmentFormat eDeclared = EHybridAttachmentFormat.getFromMimeTypeOrNull (sMime);
+    if (eDeclared == null)
+      return new HybridFinding ("BR-HYBRID-19",
+                                EHybridSeverity.ERROR,
+                                "Attachment '" +
+                                                       sName +
+                                                       "' declares the MIME type '" +
+                                                       sMime +
+                                                       "', which is not the MIME type of a permitted format.",
+                                LOCATION_EMBEDDED_FILES);
+    if (!eDeclared.isMatchingContent (eDetected))
+      return new HybridFinding ("BR-HYBRID-19",
+                                EHybridSeverity.ERROR,
+                                "Attachment '" +
+                                                       sName +
+                                                       "' declares the MIME type '" +
+                                                       sMime +
+                                                       "' (" +
+                                                       eDeclared.getDisplayName () +
+                                                       "), but its content is " +
+                                                       eDetected.getDisplayName () +
+                                                       " ('" +
+                                                       eDetected.getPrimaryMimeType () +
+                                                       "').",
+                                LOCATION_EMBEDDED_FILES);
+    return null;
+  }
+
+  /**
+   * Apply the BR-HYBRID-* rules that were introduced with {@link EHybridRuleSet#ZUGFERD_2_6} and
+   * that can be checked on the PDF carrier: BR-HYBRID-16, -19, -20 and -21 (heuristic).
+   * BR-HYBRID-17, -18 and -22 are semantic and not checked.
+   */
+  private static void _applyBrHybrid26 (@NonNull final ICommonsList <HybridFinding> aOut,
+                                        @NonNull final HybridMetadata aMeta,
+                                        @NonNull final ICommonsList <HybridAttachment> aAttachments,
+                                        @NonNull final HybridDocument aDoc)
+  {
+    if (aMeta.getFlavor () == null)
+    {
+      // Not a hybrid invoice - already reported by BR-HYBRID-03
+      return;
+    }
+
+    // BR-HYBRID-16 (Fatal): exactly one primary structured invoice XML file. More than one embedded
+    // file with a name of the HybridDocumentFilename code list (e.g. factur-x.xml and
+    // xrechnung.xml) is a violation. None at all is reported by BR-HYBRID-12.
+    final ICommonsList <String> aPrimaryNames = new CommonsArrayList <> ();
+    for (final HybridAttachment aAtt : aAttachments)
+      if (_isInFilenameCodelist (aAtt.getName ()))
+        aPrimaryNames.add (aAtt.getName ());
+    if (aPrimaryNames.size () > 1)
+    {
+      final StringBuilder aNames = new StringBuilder ();
+      for (final String sName : aPrimaryNames)
+      {
+        if (aNames.length () > 0)
+          aNames.append (", ");
+        aNames.append ('\'').append (sName).append ('\'');
+      }
+      aOut.add (new HybridFinding ("BR-HYBRID-16",
+                                   EHybridSeverity.ERROR,
+                                   "The PDF embeds " +
+                                                          aPrimaryNames.size () +
+                                                          " primary invoice XML files (" +
+                                                          aNames +
+                                                          "), but exactly one is permitted.",
+                                   LOCATION_EMBEDDED_FILES));
+    }
+
+    // BR-HYBRID-19 (Fatal): each additional attachment must use a permitted format, and its
+    // declared MIME type must correspond to its actual content.
+    for (final HybridAttachment aAtt : aAttachments)
+      if (!aAtt.isInvoiceXml ())
+      {
+        final HybridFinding aFinding = _checkAttachmentFormat (aAtt);
+        if (aFinding != null)
+          aOut.add (aFinding);
+      }
+
+    // BR-HYBRID-20 (Fatal): a complementary UBL or EDIFACT representation must not be identified as
+    // the primary invoice XML file.
+    final String sXmpFileName = aMeta.getXmpDocumentFileName ();
+    final String sEmbName = aMeta.getEmbeddedFileName ();
+    for (final String sReserved : new String [] { FN_UBL, FN_EDIFACT })
+      if (sReserved.equals (sXmpFileName) || sReserved.equals (sEmbName))
+        aOut.add (new HybridFinding ("BR-HYBRID-20",
+                                     EHybridSeverity.ERROR,
+                                     "'" +
+                                                            sReserved +
+                                                            "' is reserved for a complementary invoice representation and must not be identified as the primary invoice XML file.",
+                                     "/Metadata"));
+
+    // BR-HYBRID-21 (Fatal): the presentation must be text-based. Heuristic: a PDF without any
+    // extractable text is an error, single pages without text are a warning (they may e.g. show
+    // a supporting document).
+    try
+    {
+      final int nPageCount = aDoc.getPageCount ();
+      final ICommonsList <Integer> aPagesWithoutText = aDoc.getAllPageNumbersWithoutText ();
+      if (nPageCount > 0 && aPagesWithoutText.size () == nPageCount)
+        aOut.add (new HybridFinding ("BR-HYBRID-21",
+                                     EHybridSeverity.ERROR,
+                                     "The PDF contains no extractable text on any page. The invoice must be presented as text, not only as raster images.",
+                                     null));
+      else
+        if (aPagesWithoutText.isNotEmpty ())
+        {
+          final StringBuilder aPages = new StringBuilder ();
+          for (final Integer aPage : aPagesWithoutText)
+          {
+            if (aPages.length () > 0)
+              aPages.append (", ");
+            aPages.append (aPage.intValue ());
+          }
+          aOut.add (new HybridFinding ("BR-HYBRID-21",
+                                       EHybridSeverity.WARNING,
+                                       "Page(s) " +
+                                                                aPages +
+                                                                " of " +
+                                                                nPageCount +
+                                                                " contain no extractable text. Invoice business information must not be provided exclusively as raster images.",
+                                       null));
+        }
+    }
+    catch (final IOException ex)
+    {
+      LOGGER.warn ("Failed to extract the text of the PDF for BR-HYBRID-21", ex);
+      aOut.add (new HybridFinding ("BR-HYBRID-21",
+                                   EHybridSeverity.INFORMATION,
+                                   "The text of the PDF could not be extracted, so the text-based presentation was not checked.",
+                                   null));
+    }
+  }
+
+  /**
+   * BR-FX-DE-03 from {@link EHybridRuleSet#ZUGFERD_2_6} on: for DE↔DE invoices, the errors of the
+   * rules in {@link #BR_FX_DE_03_RULES} are reported as warnings. Modifies the list in place.
+   */
+  private static void _applyBrFxDe03Downgrade (@NonNull final ICommonsList <HybridFinding> aFindings)
+  {
+    for (int i = 0; i < aFindings.size (); i++)
+    {
+      final HybridFinding aF = aFindings.get (i);
+      if (aF.getSeverity () == EHybridSeverity.ERROR && BR_FX_DE_03_RULES.contains (aF.getRuleID ()))
+        aFindings.set (i, aF.withSeverity (EHybridSeverity.WARNING));
+    }
   }
 
   /**
@@ -505,6 +742,16 @@ public final class HybridValidator
         aSpanValidate.setAttribute ("kaltblut.source.name", aSource.getName ());
       aSpanValidate.setAttribute ("kaltblut.country", m_aSettings.getCountry ().getID ());
       aSpanValidate.setAttribute ("kaltblut.check.pdfa3", m_aSettings.isCheckPdfA3 ());
+      final LocalDate aReferenceDate = m_aSettings.getEffectiveReferenceDate ();
+      final EHybridRuleSet eRuleSet = EHybridRuleSet.getForDate (aReferenceDate);
+      final boolean bRules26 = eRuleSet.isAtLeast (EHybridRuleSet.ZUGFERD_2_6);
+      aSpanValidate.setAttribute ("kaltblut.reference_date", aReferenceDate.toString ());
+      aSpanValidate.setAttribute ("kaltblut.ruleset", eRuleSet.getID ());
+      if (LOGGER.isDebugEnabled ())
+        LOGGER.debug ("Applying the BR-HYBRID rule set of ZUGFeRD " +
+                      eRuleSet.getID () +
+                      " for the reference date " +
+                      aReferenceDate);
 
       final ICommonsList <HybridValidationLayer> aLayers = new CommonsArrayList <> ();
 
@@ -539,7 +786,14 @@ public final class HybridValidator
           bDomesticDE = eCountry == EZugferdCountry.DE;
           aSpanValidate.setAttribute ("kaltblut.country.effective", eCountry.getID ());
           aSpanBr.setAttribute ("kaltblut.country.effective", eCountry.getID ());
-          _applyBrHybrid (aBrHybridFindings, aMeta, eCountry, aCountry.isDeCrossBorder ());
+          _applyBrHybrid (aBrHybridFindings, aMeta, eCountry, aCountry.isDeCrossBorder (), eRuleSet);
+          if (bRules26)
+          {
+            _applyBrHybrid26 (aBrHybridFindings, aMeta, aAttachments, aDoc);
+            // BR-FX-DE-03 (2.6): in DE↔DE, the listed BR-HYBRID errors are reported as warnings.
+            if (m_aSettings.isApplyDeDowngrade () && bDomesticDE)
+              _applyBrFxDe03Downgrade (aBrHybridFindings);
+          }
         }
         aSpanBr.setAttribute ("kaltblut.findings.count", aBrHybridFindings.size ());
         aSpanBr.setStatusOk ();
@@ -554,10 +808,12 @@ public final class HybridValidator
       {
         final StopWatch aSwPdfA = StopWatch.createdStarted ();
         ICommonsList <HybridFinding> aPdfAFindings = _runPdfA3 (aSource);
-        // BR-FX-DE-03: in DE↔DE, PDF/A errors are downgraded if the XML is extractable. Whether the
-        // XML is valid is out of scope (see phive-rules-zugferd).
+        // BR-FX-DE-03 up to 2.5.2: in DE↔DE, PDF/A errors are downgraded if the XML is extractable.
+        // Whether the XML is valid is out of scope (see phive-rules-zugferd).
         // An auto-detected DE requires both seller and buyer to be in DE.
-        if (m_aSettings.isApplyDePdfADowngrade () &&
+        // From 2.6 BR-HYBRID-02 (PDF/A-3) is no longer part of the downgrade.
+        if (!bRules26 &&
+            m_aSettings.isApplyDeDowngrade () &&
             bDomesticDE &&
             bXmlExtractable &&
             aPdfAFindings != null &&

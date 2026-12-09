@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The namespace URI is the most reliable fingerprint for distinguishing ZUGFeRD / Factur-X spec
  * generations. The five URIs in this enum cover every release from ZUGFeRD 1.0 (2014) through
- * Factur-X 1.09.2 / ZUGFeRD 2.5.2 (2026-08-04). ZUGFeRD 2.5 and 2.5.2 reuse the same XMP namespace
+ * Factur-X 1.10 / ZUGFeRD 2.6 (2026-12-08). ZUGFeRD 2.5, 2.5.2 and 2.6 reuse the same XMP namespace
  * URI as 2.1 through 2.4 and are therefore not distinguishable from those releases at the
  * XMP-carrier level — only the embedded XML's BT-24 specification identifier reveals it.
  *
@@ -58,8 +58,9 @@ public enum EZugferdFlavor
   ZUGFERD_2_2_LEGACY ("urn:zugferd:pdfa:CrossIndustryDocument:invoice:1p0#", "zf", "zugferd-invoice.xml"),
 
   /**
-   * BR-HYBRID-04 wording from spec 2.3.2 onward. Apparent transcription error vs §6.3.1 (missing
-   * <code>:invoice</code> segment). Treated as a recognised but irregular variant.
+   * BR-HYBRID-04 wording from spec 2.3.2 through 2.5.2. Apparent transcription error vs §6.3.1
+   * (missing <code>:invoice</code> segment), corrected in the BR-HYBRID-04 text of 2.6. Still
+   * recognised, but reported as an irregular variant (an error under the 2.6 rule set).
    */
   FACTURX_BR_HYBRID_04 ("urn:factur-x:pdfa:CrossIndustryDocument:1p0#", "fx", "factur-x.xml");
 

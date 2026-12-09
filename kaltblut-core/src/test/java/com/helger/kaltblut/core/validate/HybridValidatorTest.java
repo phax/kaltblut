@@ -23,13 +23,20 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDMetadata;
 import org.apache.pdfbox.pdmodel.common.PDNameTreeNode;
+import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
 import org.jspecify.annotations.NonNull;
@@ -39,6 +46,7 @@ import org.junit.Test;
 import com.helger.base.io.nonblocking.NonBlockingByteArrayInputStream;
 import com.helger.base.io.nonblocking.NonBlockingByteArrayOutputStream;
 import com.helger.base.io.stream.StreamHelper;
+import com.helger.collection.commons.CommonsHashMap;
 import com.helger.kaltblut.core.model.EZugferdCountry;
 import com.helger.kaltblut.core.source.HybridSource;
 import com.helger.kaltblut.testfiles.KaltblutTestFiles;
@@ -50,12 +58,106 @@ import com.helger.kaltblut.testfiles.KaltblutTestFiles;
  */
 public final class HybridValidatorTest
 {
+  /** A reference date that selects the 2.3.2 - 2.5.2 rule set. */
+  private static final LocalDate DATE_2_5_2 = LocalDate.of (2026, 12, 1);
+  /** A reference date that selects the 2.6 rule set. */
+  private static final LocalDate DATE_2_6 = EHybridRuleSet.ZUGFERD_2_6.getEffectiveDate ();
+
+  private static final String NS_FACTURX = "urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#";
+  private static final String NS_FACTURX_NO_INVOICE = "urn:factur-x:pdfa:CrossIndustryDocument:1p0#";
+
+  /** Modifies a loaded PDF in a test. */
+  @FunctionalInterface
+  private interface IPdfModifier
+  {
+    void modify (@NonNull PDDocument aDoc) throws IOException;
+  }
+
+  @NonNull
+  private static HybridValidator _newValidator (@NonNull final EZugferdCountry eCountry,
+                                                @NonNull final LocalDate aReferenceDate)
+  {
+    final HybridValidator v = new HybridValidator ();
+    v.getSettings ().setCountry (eCountry).setCheckPdfA3 (false).setReferenceDate (aReferenceDate);
+    return v;
+  }
+
   @NonNull
   private static HybridValidator _newValidator (@NonNull final EZugferdCountry eCountry)
   {
-    final HybridValidator v = new HybridValidator ();
-    v.getSettings ().setCountry (eCountry).setCheckPdfA3 (false);
-    return v;
+    return _newValidator (eCountry, DATE_2_5_2);
+  }
+
+  @NonNull
+  private static byte [] _modify (@NonNull final String sClasspath, @NonNull final IPdfModifier aModifier) throws IOException
+  {
+    try (final PDDocument aDoc = Loader.loadPDF (HybridSource.fromClasspath (sClasspath).getBytes ());
+         final NonBlockingByteArrayOutputStream aBAOS = new NonBlockingByteArrayOutputStream ())
+    {
+      aModifier.modify (aDoc);
+      aDoc.save (aBAOS);
+      return aBAOS.toByteArray ();
+    }
+  }
+
+  private static void _collectNamesRecursive (@NonNull final PDNameTreeNode <PDComplexFileSpecification> aNode,
+                                              @NonNull final Map <String, PDComplexFileSpecification> aOut) throws IOException
+  {
+    if (aNode.getKids () != null)
+      for (final PDNameTreeNode <PDComplexFileSpecification> aKid : aNode.getKids ())
+        _collectNamesRecursive (aKid, aOut);
+    if (aNode.getNames () != null)
+      aOut.putAll (aNode.getNames ());
+  }
+
+  /**
+   * Add an embedded file (not registered in /AF) to the embedded-files name tree.
+   */
+  private static void _addAttachment (@NonNull final PDDocument aDoc,
+                                      @NonNull final String sName,
+                                      @Nullable final String sMimeType,
+                                      @NonNull final byte [] aContent) throws IOException
+  {
+    final Map <String, PDComplexFileSpecification> aAll = new CommonsHashMap <> ();
+    _collectNamesRecursive (aDoc.getDocumentCatalog ().getNames ().getEmbeddedFiles (), aAll);
+
+    final PDEmbeddedFile aEF = new PDEmbeddedFile (aDoc, new NonBlockingByteArrayInputStream (aContent));
+    if (sMimeType != null)
+      aEF.setSubtype (sMimeType);
+    final PDComplexFileSpecification aSpec = new PDComplexFileSpecification ();
+    aSpec.setFile (sName);
+    aSpec.setFileUnicode (sName);
+    aSpec.setEmbeddedFile (aEF);
+    aSpec.setEmbeddedFileUnicode (aEF);
+    aAll.put (sName, aSpec);
+
+    final PDEmbeddedFilesNameTreeNode aNewTree = new PDEmbeddedFilesNameTreeNode ();
+    aNewTree.setNames (aAll);
+    aDoc.getDocumentCatalog ().getNames ().setEmbeddedFiles (aNewTree);
+  }
+
+  /**
+   * Replace the XMP extension schema namespace URI.
+   */
+  private static void _replaceXmpNamespace (@NonNull final PDDocument aDoc,
+                                            @NonNull final String sOld,
+                                            @NonNull final String sNew) throws IOException
+  {
+    final PDMetadata aOldMeta = aDoc.getDocumentCatalog ().getMetadata ();
+    final String sXmp = new String (StreamHelper.getAllBytes (aOldMeta.createInputStream ()), StandardCharsets.UTF_8);
+    final String sNewXmp = sXmp.replace (sOld, sNew);
+    aDoc.getDocumentCatalog ()
+        .setMetadata (new PDMetadata (aDoc,
+                                      new NonBlockingByteArrayInputStream (sNewXmp.getBytes (StandardCharsets.UTF_8))));
+  }
+
+  private static int _countRule (@NonNull final HybridValidationResult aRes, @NonNull final String sRuleID)
+  {
+    int ret = 0;
+    for (final HybridFinding aF : aRes.getAllFindings ())
+      if (aF.getRuleID ().equals (sRuleID))
+        ret++;
+    return ret;
   }
 
   /**
@@ -365,10 +467,176 @@ public final class HybridValidatorTest
     // kaltblut-core has no IPdfA3Validator on the classpath, so PDF/A-3 validation should produce
     // exactly one INFORMATION finding (rather than fatal-failing).
     final HybridValidator v = new HybridValidator ();
-    v.getSettings ().setCountry (EZugferdCountry.OTHER).setCheckPdfA3 (true);
+    v.getSettings ().setCountry (EZugferdCountry.OTHER).setCheckPdfA3 (true).setReferenceDate (DATE_2_5_2);
     final HybridValidationResult aRes = v.validate (HybridSource.fromClasspath (KaltblutTestFiles.ZF_2_0_1_EN16931));
     final HybridFinding aF = aRes.findByRuleID ("KALTBLUT-PDFA-SPI-MISSING");
     assertNotNull ("Without veraPDF on classpath the validator must record an SPI-missing INFO finding", aF);
     assertTrue (aF.getSeverity () == EHybridSeverity.INFORMATION);
+  }
+
+  @Test
+  public void testXRechnung26_NoVersionWarning () throws IOException
+  {
+    // fx:Version "3.0" is the XRechnung version, which BR-HYBRID-10 excludes from 2.6 on
+    final HybridValidationResult aRes = _newValidator (EZugferdCountry.DE, DATE_2_6).validate (HybridSource.fromClasspath (KaltblutTestFiles.ZF_2_6_XRECHNUNG));
+    assertFalse (aRes.hasRule ("BR-HYBRID-10"));
+    assertFalse ("Unexpected fatal findings: " + aRes.getFindings (EHybridSeverity.ERROR), aRes.hasError ());
+    assertFalse ("Unexpected warnings: " + aRes.getFindings (EHybridSeverity.WARNING), aRes.hasWarning ());
+
+    // Before 2.6 the rule text had no exception
+    final HybridValidationResult aRes252 = _newValidator (EZugferdCountry.DE, DATE_2_5_2).validate (HybridSource.fromClasspath (KaltblutTestFiles.ZF_2_6_XRECHNUNG));
+    assertEquals (EHybridSeverity.WARNING, aRes252.findByRuleID ("BR-HYBRID-10").getSeverity ());
+  }
+
+  @Test
+  public void testAfRelationship_SeverityByReferenceDate () throws IOException
+  {
+    // EN 16931 in DE with /AFRelationship Data instead of Alternative
+    final byte [] aPdf = _sampleWith (KaltblutTestFiles.ZF_2_0_1_EN16931, null, null, "Data");
+    assertEquals (EHybridSeverity.WARNING,
+                  _newValidator (EZugferdCountry.DE, DATE_2_5_2).validate (HybridSource.fromBytes (aPdf))
+                                                                .findByRuleID ("BR-HYBRID-11")
+                                                                .getSeverity ());
+    assertEquals (EHybridSeverity.ERROR,
+                  _newValidator (EZugferdCountry.DE, DATE_2_6).validate (HybridSource.fromBytes (aPdf))
+                                                              .findByRuleID ("BR-HYBRID-11")
+                                                              .getSeverity ());
+  }
+
+  @Test
+  public void testBrHybrid04_UriWithoutInvoiceSegment () throws IOException
+  {
+    final byte [] aPdf = _modify (KaltblutTestFiles.ZF_2_6_XRECHNUNG,
+                                  d -> _replaceXmpNamespace (d, NS_FACTURX, NS_FACTURX_NO_INVOICE));
+    // Tolerated up to 2.5.2, as the rule text itself used that URI
+    assertEquals (EHybridSeverity.WARNING,
+                  _newValidator (EZugferdCountry.OTHER, DATE_2_5_2).validate (HybridSource.fromBytes (aPdf))
+                                                                   .findByRuleID ("BR-HYBRID-04")
+                                                                   .getSeverity ());
+    // An error from 2.6, as the rule text was fixed
+    assertEquals (EHybridSeverity.ERROR,
+                  _newValidator (EZugferdCountry.OTHER, DATE_2_6).validate (HybridSource.fromBytes (aPdf))
+                                                                 .findByRuleID ("BR-HYBRID-04")
+                                                                 .getSeverity ());
+    // BR-FX-DE-03 (2.6) downgrades BR-HYBRID-04 in DE↔DE
+    assertEquals (EHybridSeverity.WARNING,
+                  _newValidator (EZugferdCountry.DE, DATE_2_6).validate (HybridSource.fromBytes (aPdf))
+                                                              .findByRuleID ("BR-HYBRID-04")
+                                                              .getSeverity ());
+    // ... unless disabled
+    final HybridValidator v = _newValidator (EZugferdCountry.DE, DATE_2_6);
+    v.getSettings ().setApplyDeDowngrade (false);
+    assertTrue (v.validate (HybridSource.fromBytes (aPdf)).hasErrorRule ("BR-HYBRID-04"));
+  }
+
+  @Test
+  public void testBrFxDe03_26_NonHybridPdf () throws IOException
+  {
+    final byte [] aPdf = _pdfWithoutInvoiceXml ();
+    // Up to 2.5.2 BR-HYBRID-03 stays an error
+    assertTrue (_newValidator (EZugferdCountry.DE, DATE_2_5_2).validate (HybridSource.fromBytes (aPdf))
+                                                              .hasErrorRule ("BR-HYBRID-03"));
+    // From 2.6 BR-HYBRID-03 is downgraded in DE↔DE, but the missing invoice XML (BR-HYBRID-12) is
+    // not
+    final HybridValidationResult aRes = _newValidator (EZugferdCountry.DE, DATE_2_6).validate (HybridSource.fromBytes (aPdf));
+    assertEquals (EHybridSeverity.WARNING, aRes.findByRuleID ("BR-HYBRID-03").getSeverity ());
+    assertTrue (aRes.hasErrorRule ("BR-HYBRID-12"));
+    assertFalse (aRes.isValid ());
+    // Outside DE BR-HYBRID-03 stays an error
+    assertTrue (_newValidator (EZugferdCountry.FR, DATE_2_6).validate (HybridSource.fromBytes (aPdf))
+                                                            .hasErrorRule ("BR-HYBRID-03"));
+  }
+
+  @Test
+  public void testBrHybrid16_TwoPrimaryInvoiceFiles () throws IOException
+  {
+    // An XRECHNUNG PDF must not also contain a factur-x.xml
+    final byte [] aPdf = _modify (KaltblutTestFiles.ZF_2_6_XRECHNUNG,
+                                  d -> _addAttachment (d,
+                                                       "factur-x.xml",
+                                                       "text/xml",
+                                                       "<rsm:CrossIndustryInvoice/>".getBytes (StandardCharsets.UTF_8)));
+    assertTrue (_newValidator (EZugferdCountry.OTHER, DATE_2_6).validate (HybridSource.fromBytes (aPdf))
+                                                               .hasErrorRule ("BR-HYBRID-16"));
+    // The rule does not exist before 2.6
+    assertFalse (_newValidator (EZugferdCountry.OTHER, DATE_2_5_2).validate (HybridSource.fromBytes (aPdf))
+                                                                  .hasRule ("BR-HYBRID-16"));
+  }
+
+  @Test
+  public void testBrHybrid19_AttachmentFormats () throws IOException
+  {
+    final byte [] aPng = { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0x0d, 'I', 'H', 'D', 'R' };
+    final byte [] aCsv = "a;b\n1;2\n".getBytes (StandardCharsets.US_ASCII);
+
+    // Fine: permitted format with a matching MIME type
+    byte [] aPdf = _modify (KaltblutTestFiles.ZF_2_6_XRECHNUNG, d -> {
+      _addAttachment (d, "data.csv", "text/csv", aCsv);
+      _addAttachment (d, "data.json", "application/json", "{\"a\":1}".getBytes (StandardCharsets.US_ASCII));
+      _addAttachment (d, "note.xml", "application/xml", "<note/>".getBytes (StandardCharsets.US_ASCII));
+    });
+    assertFalse (_newValidator (EZugferdCountry.OTHER, DATE_2_6).validate (HybridSource.fromBytes (aPdf))
+                                                                .hasRule ("BR-HYBRID-19"));
+
+    // PNG is not a permitted format; a PDF that is none; a missing MIME type; a MIME type of no
+    // permitted format
+    aPdf = _modify (KaltblutTestFiles.ZF_2_6_XRECHNUNG, d -> {
+      _addAttachment (d, "image.png", "image/png", aPng);
+      _addAttachment (d, "fake.pdf", "application/pdf", aCsv);
+      _addAttachment (d, "nomime.csv", null, aCsv);
+      _addAttachment (d, "word.csv", "application/msword", aCsv);
+    });
+    final HybridValidationResult aRes = _newValidator (EZugferdCountry.OTHER, DATE_2_6).validate (HybridSource.fromBytes (aPdf));
+    assertEquals (aRes.getAllFindings ().toString (), 4, _countRule (aRes, "BR-HYBRID-19"));
+    for (final HybridFinding aF : aRes.getAllFindings ())
+      if (aF.getRuleID ().equals ("BR-HYBRID-19"))
+        assertEquals (EHybridSeverity.ERROR, aF.getSeverity ());
+    // BR-FX-DE-03 does not downgrade BR-HYBRID-19
+    assertEquals (4,
+                  _countRule (_newValidator (EZugferdCountry.DE, DATE_2_6).validate (HybridSource.fromBytes (aPdf)),
+                              "BR-HYBRID-19"));
+    // The rule does not exist before 2.6
+    assertFalse (_newValidator (EZugferdCountry.OTHER, DATE_2_5_2).validate (HybridSource.fromBytes (aPdf))
+                                                                  .hasRule ("BR-HYBRID-19"));
+  }
+
+  @Test
+  public void testBrHybrid20_UblAsPrimaryFile () throws IOException
+  {
+    // Rename the file specification of the invoice XML in /AF
+    final byte [] aPdf = _modify (KaltblutTestFiles.ZF_2_6_XRECHNUNG, d -> {
+      final COSArray aAF = (COSArray) d.getDocumentCatalog ().getCOSObject ().getDictionaryObject (COSName.getPDFName ("AF"));
+      final PDComplexFileSpecification aSpec = new PDComplexFileSpecification ((COSDictionary) aAF.getObject (0));
+      aSpec.setFile ("factur-xubl.xml");
+      aSpec.setFileUnicode ("factur-xubl.xml");
+    });
+    assertTrue (_newValidator (EZugferdCountry.OTHER, DATE_2_6).validate (HybridSource.fromBytes (aPdf))
+                                                               .hasErrorRule ("BR-HYBRID-20"));
+    assertFalse (_newValidator (EZugferdCountry.OTHER, DATE_2_5_2).validate (HybridSource.fromBytes (aPdf))
+                                                                  .hasRule ("BR-HYBRID-20"));
+  }
+
+  @Test
+  public void testBrHybrid21_TextBasedPresentation () throws IOException
+  {
+    // All pages without content: no text at all
+    byte [] aPdf = _modify (KaltblutTestFiles.ZF_2_6_XRECHNUNG, d -> {
+      for (final PDPage aPage : d.getPages ())
+        aPage.setContents (new PDStream (d));
+    });
+    HybridValidationResult aRes = _newValidator (EZugferdCountry.OTHER, DATE_2_6).validate (HybridSource.fromBytes (aPdf));
+    assertTrue (aRes.hasErrorRule ("BR-HYBRID-21"));
+    // BR-FX-DE-03 downgrades BR-HYBRID-21 in DE↔DE
+    aRes = _newValidator (EZugferdCountry.DE, DATE_2_6).validate (HybridSource.fromBytes (aPdf));
+    assertEquals (EHybridSeverity.WARNING, aRes.findByRuleID ("BR-HYBRID-21").getSeverity ());
+    assertFalse (_newValidator (EZugferdCountry.OTHER, DATE_2_5_2).validate (HybridSource.fromBytes (aPdf))
+                                                                  .hasRule ("BR-HYBRID-21"));
+
+    // One additional empty page: a warning only
+    aPdf = _modify (KaltblutTestFiles.ZF_2_6_XRECHNUNG, d -> d.addPage (new PDPage ()));
+    aRes = _newValidator (EZugferdCountry.OTHER, DATE_2_6).validate (HybridSource.fromBytes (aPdf));
+    final HybridFinding aF = aRes.findByRuleID ("BR-HYBRID-21");
+    assertNotNull (aF);
+    assertEquals (EHybridSeverity.WARNING, aF.getSeverity ());
   }
 }

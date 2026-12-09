@@ -17,6 +17,8 @@
 package com.helger.kaltblut.cli;
 
 import java.io.File;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.concurrent.Callable;
 
@@ -26,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import com.helger.kaltblut.core.model.EZugferdCountry;
 import com.helger.kaltblut.core.source.HybridSource;
 import com.helger.kaltblut.core.source.IHybridSource;
+import com.helger.kaltblut.core.validate.EHybridRuleSet;
 import com.helger.kaltblut.core.validate.HybridFinding;
 import com.helger.kaltblut.core.validate.HybridValidator;
 import com.helger.kaltblut.core.validate.HybridValidationLayer;
@@ -50,9 +53,16 @@ public final class ValidateCommand implements Callable <Integer>
   @Option (names = { "--no-pdfa" }, description = "Skip PDF/A-3 validation via the IPdfA3Validator SPI.")
   private boolean m_bNoPdfA;
 
-  @Option (names = { "--no-de-pdfa-downgrade" },
-           description = "Disable BR-FX-DE-03 PDF/A-3 error downgrade for DE↔DE invoices.")
+  @Option (names = { "--no-de-downgrade", "--no-de-pdfa-downgrade" },
+           description = "Disable the BR-FX-DE-03 error downgrade for DE↔DE invoices (up to ZUGFeRD 2.5.2: PDF/A-3 errors; " +
+                         "from ZUGFeRD 2.6: BR-HYBRID-03 to -09, -14, -17 and -21). " +
+                         "--no-de-pdfa-downgrade is the deprecated old name.")
   private boolean m_bNoDeDowngrade;
+
+  @Option (names = { "--reference-date" },
+           paramLabel = "YYYY-MM-DD",
+           description = "The date that selects the BR-HYBRID rule set (ZUGFeRD 2.6 rules from 2027-01-04) (default: today).")
+  private String m_sReferenceDate;
 
   @Option (names = { "--read-xml-context" },
            description = "Without --country, take the country from the embedded invoice XML. Ignored if --country is set (default: false).")
@@ -65,6 +75,7 @@ public final class ValidateCommand implements Callable <Integer>
   private void _dummy ()
   {
     m_eCountry = null;
+    m_sReferenceDate = null;
     m_aFiles = null;
   }
 
@@ -80,6 +91,28 @@ public final class ValidateCommand implements Callable <Integer>
       LOGGER.warn ("--read-xml-context is ignored because --country " + m_eCountry.getID () + " is set");
       m_bReadXmlContext = false;
     }
+    LocalDate aReferenceDate = null;
+    if (m_sReferenceDate != null)
+    {
+      try
+      {
+        aReferenceDate = LocalDate.parse (m_sReferenceDate);
+      }
+      catch (final DateTimeParseException ex)
+      {
+        LOGGER.error ("Invalid --reference-date '" +
+                      CLIStringHelper.getConsoleSafe (m_sReferenceDate) +
+                      "' - expected YYYY-MM-DD");
+        return Integer.valueOf (1);
+      }
+    }
+    final EHybridRuleSet eRuleSet = EHybridRuleSet.getForDate (aReferenceDate != null ? aReferenceDate
+                                                                                      : LocalDate.now ());
+    LOGGER.info ("Applying the BR-HYBRID rule set of ZUGFeRD " +
+                 eRuleSet.getID () +
+                 " / Factur-X " +
+                 eRuleSet.getFacturXVersion () +
+                 (aReferenceDate != null ? " for the reference date " + aReferenceDate : ""));
     for (final String sPath : m_aFiles)
     {
       final File aFile = new File (sPath).getAbsoluteFile ();
@@ -95,7 +128,8 @@ public final class ValidateCommand implements Callable <Integer>
         final HybridValidator aValidator = new HybridValidator ();
         aValidator.getSettings ().setCountry (m_eCountry != null ? m_eCountry : EZugferdCountry.OTHER);
         aValidator.getSettings ().setCheckPdfA3 (!m_bNoPdfA);
-        aValidator.getSettings ().setApplyDePdfADowngrade (!m_bNoDeDowngrade);
+        aValidator.getSettings ().setApplyDeDowngrade (!m_bNoDeDowngrade);
+        aValidator.getSettings ().setReferenceDate (aReferenceDate);
         aValidator.getSettings ().setReadXmlContext (m_bReadXmlContext);
         final HybridValidationResult aRes = aValidator.validate (aSource);
         System.out.println ("File: " + aFile.getName () + "  (" + aRes.getFindingCount () + " finding(s))");

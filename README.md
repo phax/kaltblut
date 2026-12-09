@@ -17,7 +17,7 @@ project; use [phive-rules-zugferd](https://github.com/phax/phive-rules) for thos
 Per-version requirements analysis used to design this library lives under
 [`docs/`](docs/). See
 [`docs/comparison.md`](docs/comparison.md) for a cross-version overview
-of every PDF carrier rule from ZUGFeRD 1.0 (2014) through Factur-X 1.09.2 / ZUGFeRD 2.5.2 (2026-08-04).
+of every PDF carrier rule from ZUGFeRD 1.0 (2014) through Factur-X 1.10 / ZUGFeRD 2.6 (2026-12-08).
 
 ## Supported Versions
 
@@ -37,6 +37,7 @@ The detection table covers every published release since 2014:
 | 2.4     | 1.08     | `urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#`         | `factur-x.xml` / `xrechnung.xml` |
 | 2.5     | 1.09     | `urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#`         | `factur-x.xml` / `xrechnung.xml` |
 | 2.5.2   | 1.09.2   | `urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#`         | `factur-x.xml` / `xrechnung.xml` |
+| 2.6     | 1.10     | `urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#`         | `factur-x.xml` / `xrechnung.xml` |
 
 ### Profiles per version
 
@@ -55,6 +56,7 @@ that each spec generation permits:
 | 2.4     | 1.08     | yes     | yes      | yes   | —       | yes      | yes      | yes       |
 | 2.5     | 1.09     | yes     | yes      | yes   | —       | yes      | yes      | yes       |
 | 2.5.2   | 1.09.2   | yes     | yes      | yes   | —       | yes      | yes      | yes       |
+| 2.6     | 1.10     | yes     | yes      | yes   | —       | yes      | yes      | yes       |
 
 Notes:
 
@@ -64,7 +66,7 @@ Notes:
 - `MINIMUM` and `BASIC WL` were introduced in 2.0.1 — ZUGFeRD 1.0 knows neither.
 - `XRECHNUNG` was introduced in 2.2 as a reference profile; it changes the embedded XML name from
   `factur-x.xml` to `xrechnung.xml`. The legacy `zugferd.de` XMP extension schemas (2.1 Supplement B
-  and the deprecated variant retained in 2.2 → 2.5.2) never permit `XRECHNUNG`.
+  and the deprecated variant retained in 2.2 → 2.6) never permit `XRECHNUNG`.
 - Country restrictions on top of the table, enforced by `HybridValidator` from `EZugferdCountry`:
   DE↔DE must not use `MINIMUM` (BR-HYBRID-DE-01) or `BASIC WL` (BR-HYBRID-DE-02), FR↔FR must not
   use `XRECHNUNG` (BR-HYBRID-FR-01). Numbered from 2.3.2 onward; earlier generations state the same
@@ -217,7 +219,7 @@ HybridValidator aValidator = new HybridValidator ();
 aValidator.getSettings ()
           .setCountry (EZugferdCountry.DE)
           .setCheckPdfA3 (true)
-          .setApplyDePdfADowngrade (true);
+          .setApplyDeDowngrade (true);
 
 HybridValidationResult aResult = aValidator.validate (aSource);
 
@@ -239,6 +241,23 @@ PDF/A-3 validation runs via the `IPdfA3ValidatorSPI` SPI. Add `kaltblut-verapdf`
 to enable veraPDF; without it `validate()` records a single `INFORMATION` finding noting that
 PDF/A-3 conformance was not checked.
 
+#### Rule set by reference date
+
+The BR-HYBRID-* rules changed with ZUGFeRD 2.6 / Factur-X 1.10, which applies from 2027-01-04. The
+validator picks the rule set (`EHybridRuleSet`) from a reference date - by default the current
+date:
+
+```java
+import java.time.LocalDate;
+
+aValidator.getSettings ().setReferenceDate (LocalDate.of (2027, 1, 4));
+```
+
+| Rule set        | Applies          | Differences                                                                 |
+| --------------- | ---------------- | --------------------------------------------------------------------------- |
+| `ZUGFERD_2_3_2` | until 2027-01-03 | The rules as numbered in 2.3.2, unchanged up to 2.5.2                       |
+| `ZUGFERD_2_6`   | from 2027-01-04  | BR-HYBRID-11 and -14 are errors; BR-HYBRID-10 skips XRECHNUNG and the legacy ZUGFeRD schemas; the `…:CrossIndustryDocument:1p0#` URI is a BR-HYBRID-04 error; new BR-HYBRID-16 (one invoice XML), -19 (attachment format and MIME type), -20 (UBL / EDIFACT names) and -21 (text-based PDF, heuristic); BR-FX-DE-03 downgrades BR-HYBRID-03 to -09, -14, -17 and -21 instead of the PDF/A-3 errors |
+
 #### Country auto-detection (opt-in)
 
 ```java
@@ -247,7 +266,7 @@ aValidator.getSettings ().setReadXmlContext (true);
 
 While the country is `OTHER`, it is taken from the embedded XML (seller VAT prefix, then tax
 representative VAT prefix, then seller postal country) and reported as `KALTBLUT-COUNTRY-AUTO`. The
-FR rules, the DE `/AFRelationship` expectation (BR-HYBRID-11) and the BR-FX-DE-03 PDF/A-3 downgrade
+FR rules, the DE `/AFRelationship` expectation (BR-HYBRID-11) and the BR-FX-DE-03 downgrade
 then only apply if seller and buyer are in the same country; an unknown buyer counts as being in the
 seller's country. BR-HYBRID-DE-01/02 apply accordingly. For a DE seller with a buyer outside DE, the
 non-standard warnings `KALTBLUT-DE-01` (MINIMUM) and `KALTBLUT-DE-02` (BASIC WL) are reported instead;
@@ -279,7 +298,8 @@ Common options:
 | `-s`, `--suffix`                      | `extract`  | Output filename suffix                                                 | `-invoice`  |
 | `-c`, `--country`                     | `validate` | `DE`, `FR`, or `OTHER` — drives country-specific rules                 | `OTHER`     |
 | `--no-pdfa`                           | `validate` | Skip PDF/A-3 validation via the SPI                                    | off         |
-| `--no-de-pdfa-downgrade`              | `validate` | Disable the BR-FX-DE-03 downgrade for DE↔DE invoices                   | off         |
+| `--no-de-downgrade`                   | `validate` | Disable the BR-FX-DE-03 downgrade for DE↔DE invoices (old name `--no-de-pdfa-downgrade`) | off         |
+| `--reference-date`                    | `validate` | `YYYY-MM-DD` that selects the BR-HYBRID rule set (2.6 from 2027-01-04) | today       |
 | `--read-xml-context`                  | `validate` | Without `-c`, take the country from the embedded XML                   | off         |
 | `-h`, `--help`                        | all        | Show help                                                              |             |
 | `-V`, `--version`                     | all        | Show version                                                           |             |
@@ -296,8 +316,11 @@ java -jar kaltblut-cli-full.jar extract -o /tmp/out invoice.pdf
 # List all embedded files in a PDF
 java -jar kaltblut-cli-full.jar attachments invoice.pdf
 
-# Validate a DE↔DE invoice (PDF/A-3 errors downgraded per BR-FX-DE-03)
+# Validate a DE↔DE invoice (errors downgraded per BR-FX-DE-03)
 java -jar kaltblut-cli-full.jar validate -c DE invoice.pdf
+
+# Validate with the ZUGFeRD 2.6 rules before they apply
+java -jar kaltblut-cli-full.jar validate --reference-date 2027-01-04 invoice.pdf
 
 # Validate without PDF/A-3 (fast path; only the BR-HYBRID-* rules run)
 java -jar kaltblut-cli-full.jar validate --no-pdfa invoice.pdf
@@ -408,11 +431,12 @@ The public entry points emit spans that nest into a single trace (a caller-side 
 | `kaltblut.pdf.open`                              | PDFBox parse (`Loader.loadPDF`) | INTERNAL |
 | `kaltblut.xmp.parse`                             | XMP metadata parse             | INTERNAL |
 | `kaltblut.attachments.extract`                   | embedded-file extraction       | INTERNAL |
+| `kaltblut.pdf.text`                              | text extraction for BR-HYBRID-21 (2.6 rule set) | INTERNAL |
 | `kaltblut.pdfa3.validate` + `.parse` / `.check`  | `kaltblut-verapdf` PDF/A-3 run | CLIENT   |
 
 Spans carry attributes such as `kaltblut.source.size_bytes`, `kaltblut.flavor`,
 `kaltblut.profile`, `kaltblut.attachment.count`, `kaltblut.pdfa.flavour`,
-`kaltblut.pdfa.compliant`, and `kaltblut.findings.total`.
+`kaltblut.pdfa.compliant`, `kaltblut.ruleset`, and `kaltblut.findings.total`.
 
 ### Enabling a backend
 
@@ -449,6 +473,16 @@ Apache License, Version 2.0.
 ## News and Noteworthy
 
 v1.0.1 - work in progress
+* Added support for ZUGFeRD 2.6 / Factur-X 1.10 (`docs/2.6.md`, `docs/comparison.md`)
+* The BR-HYBRID rule set is now selected by a reference date (`HybridValidatorSettings.setReferenceDate`, CLI `--reference-date`, default: today). The new enum `EHybridRuleSet` applies the ZUGFeRD 2.6 rules from 2027-01-04:
+  * BR-HYBRID-11 and BR-HYBRID-14 are reported as errors instead of warnings
+  * BR-HYBRID-10 is no longer reported for XRECHNUNG and the legacy ZUGFeRD XMP schemas
+  * The XMP namespace `urn:factur-x:pdfa:CrossIndustryDocument:1p0#` is reported as a BR-HYBRID-04 error instead of a warning
+  * Added the new rules BR-HYBRID-16 (exactly one invoice XML), BR-HYBRID-19 (attachment format and MIME type), BR-HYBRID-20 (UBL / EDIFACT file names) and BR-HYBRID-21 (text-based PDF, heuristic)
+  * BR-FX-DE-03 downgrades BR-HYBRID-03 to -09, -14, -17 and -21 for DE↔DE invoices instead of the PDF/A-3 errors
+* Renamed `HybridValidatorSettings.setApplyDePdfADowngrade` to `setApplyDeDowngrade` and the CLI option `--no-de-pdfa-downgrade` to `--no-de-downgrade`; the old names are deprecated
+* Added `HybridDocument.getPageCount` and `HybridDocument.getAllPageNumbersWithoutText`
+* Added the ZUGFeRD 2.6 XRECHNUNG sample `KaltblutTestFiles.ZF_2_6_XRECHNUNG`
 * Added a Docker image `phelger/kaltblut` for the command line client (`kaltblut-cli/Dockerfile`, built with `docker/build-all.sh`).
   See [#3](https://github.com/phax/kaltblut/issues/3)
 * **Security: the Docker image now blocks the 16 compromised eMudhra intermediate CA certificates.**

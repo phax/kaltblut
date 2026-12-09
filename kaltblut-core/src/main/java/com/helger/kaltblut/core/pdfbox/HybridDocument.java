@@ -39,6 +39,7 @@ import org.apache.pdfbox.pdmodel.common.PDMetadata;
 import org.apache.pdfbox.pdmodel.common.PDNameTreeNode;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -51,6 +52,7 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import com.helger.annotation.CheckForSigned;
+import com.helger.annotation.Nonnegative;
 import com.helger.annotation.WillClose;
 import com.helger.annotation.style.ReturnsMutableCopy;
 import com.helger.base.enforce.ValueEnforcer;
@@ -558,6 +560,47 @@ public final class HybridDocument implements AutoCloseable
     if (m_aCachedAttachments == null)
       m_aCachedAttachments = _doListAttachments ();
     return m_aCachedAttachments.getClone ();
+  }
+
+  /**
+   * @return the number of pages of the PDF.
+   */
+  @Nonnegative
+  public int getPageCount ()
+  {
+    return m_aDoc.getNumberOfPages ();
+  }
+
+  /**
+   * Determine the pages of the PDF that contain no extractable text (only whitespace or nothing at
+   * all). A page without text typically consists of raster images only. Used for the BR-HYBRID-21
+   * heuristic.
+   *
+   * @return the 1-based numbers of all pages without text. Never <code>null</code> but maybe empty.
+   * @throws IOException
+   *         on text extraction failure.
+   */
+  @NonNull
+  @ReturnsMutableCopy
+  public ICommonsList <Integer> getAllPageNumbersWithoutText () throws IOException
+  {
+    return Telemetry.withSpanThrowing ("kaltblut.pdf.text", ETelemetrySpanKind.INTERNAL, aSpan -> {
+      final ICommonsList <Integer> ret = new CommonsArrayList <> ();
+      final int nPageCount = m_aDoc.getNumberOfPages ();
+      final PDFTextStripper aStripper = new PDFTextStripper ();
+      for (int nPage = 1; nPage <= nPageCount; nPage++)
+      {
+        aStripper.setStartPage (nPage);
+        aStripper.setEndPage (nPage);
+        final String sText = aStripper.getText (m_aDoc);
+        if (sText == null || sText.isBlank ())
+          ret.add (Integer.valueOf (nPage));
+      }
+      aSpan.setAttribute ("kaltblut.pdf.page_count", nPageCount);
+      aSpan.setAttribute ("kaltblut.pdf.pages_without_text", ret.size ());
+      aSpan.setStatusOk ();
+      return ret;
+    });
   }
 
   // ---------------- XMP DOM scanning ----------------

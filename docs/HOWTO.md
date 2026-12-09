@@ -198,7 +198,11 @@ If the new release reuses an existing URI (true for every release from
 Javadoc to extend the "covered through …" range, and that's it.
 
 The validator's rule set follows 2.3.2's BR-HYBRID-* numbering — only
-touch it if a BR ID was added or removed (none in 2.5).
+touch it if a BR ID was added or removed or a severity changed (none in
+2.5; 2.6 added BR-HYBRID-16 to -22 and changed severities). Such a change
+gets a new `EHybridRuleSet` entry with the effective date of the release,
+and every changed rule is gated on it (see `HybridValidator`), so that
+documents validated before that date keep the old behaviour.
 
 Other touch points:
 

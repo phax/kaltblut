@@ -103,12 +103,17 @@ Key design choices to preserve:
   `@NotThreadSafe`).
 - **PDF/A-3 validation is pluggable** via `IPdfA3ValidatorSPI` + `ServiceLoader`. Only the
   first registered implementation is used.
-- **BR-HYBRID-* rule set follows Factur-X 1.07.2 / ZUGFeRD 2.3.2** — the first version that
-  numbered the rules. Earlier generations expressed the same requirements in prose; the
-  validator applies them uniformly. Country-specific variants exist (BR-HYBRID-DE-*,
-  BR-HYBRID-FR-*) driven by `EZugferdCountry`.
-- An auto-detected country (`setReadXmlContext`) triggers the BR-FX-DE-03 PDF/A-3 downgrade only
-  if the seller is in DE and the buyer is in DE or unknown.
+- **BR-HYBRID-* rule set is selected by a reference date** (`EHybridRuleSet`,
+  `HybridValidatorSettings.setReferenceDate`, default: today): `ZUGFERD_2_3_2` (the rules as
+  first numbered in Factur-X 1.07.2 / ZUGFeRD 2.3.2, unchanged up to 2.5.2) until 2027-01-03,
+  `ZUGFERD_2_6` (Factur-X 1.10) from 2027-01-04. Earlier generations expressed the same
+  requirements in prose; the validator applies them uniformly. Every rule change of a new
+  release must be gated on the rule set, never applied unconditionally. Tests pin the reference
+  date, so that they do not change behaviour when a rule set becomes effective. Country-specific
+  variants exist (BR-HYBRID-DE-*, BR-HYBRID-FR-*) driven by `EZugferdCountry`.
+- BR-FX-DE-03 (`setApplyDeDowngrade`) downgrades the PDF/A-3 errors up to 2.5.2, but the
+  BR-HYBRID-03 to -09, -14, -17 and -21 errors from 2.6. An auto-detected country
+  (`setReadXmlContext`) triggers it only if the seller is in DE and the buyer is in DE or unknown.
 
 ## Telemetry (tracing)
 
@@ -131,6 +136,7 @@ Spans (nest via OTel thread-local context into a waterfall):
 | `kaltblut.pdf.open` | `HybridDocument.open` → `Loader.loadPDF` | INTERNAL |
 | `kaltblut.xmp.parse` | `HybridDocument._doReadMetadata` | INTERNAL |
 | `kaltblut.attachments.extract` | `HybridDocument._doListAttachments` | INTERNAL |
+| `kaltblut.pdf.text` | `HybridDocument.getAllPageNumbersWithoutText` | INTERNAL |
 | `kaltblut.pdfa3.validate` + `.parse` / `.check` | `VeraPdfA3ValidatorSPI` | CLIENT |
 
 The real OpenTelemetry backend lives only at the deployment boundary (`kaltblut-cli`): it pulls

@@ -73,6 +73,14 @@ public final class KaltblutTestFiles
    */
   public static final String ZF_2_4_BASIC_WL = PREFIX + "2.4/BASIC-WL_Einfach_fx.pdf";
 
+  /**
+   * ZUGFeRD 2.6 / Factur-X 1.10 XRECHNUNG-profile sample. Embedded XML named {@code xrechnung.xml},
+   * AFRelationship {@code Alternative}, and {@code fx:Version} {@code 3.0} - the XRechnung version,
+   * which BR-HYBRID-10 explicitly excludes from 2.6 onward. All 2.6 samples were regenerated, none
+   * is byte-identical to its 2.5.2 counterpart.
+   */
+  public static final String ZF_2_6_XRECHNUNG = PREFIX + "2.6/XR02_01_Einfach_fx.pdf";
+
   private KaltblutTestFiles ()
   {}
 

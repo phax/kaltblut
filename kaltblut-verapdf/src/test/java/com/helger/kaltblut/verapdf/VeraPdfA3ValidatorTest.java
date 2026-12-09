@@ -22,6 +22,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.ServiceLoader;
 
 import org.apache.pdfbox.Loader;
@@ -34,6 +35,7 @@ import com.helger.base.io.nonblocking.NonBlockingByteArrayOutputStream;
 import com.helger.collection.commons.ICommonsList;
 import com.helger.kaltblut.core.model.EZugferdCountry;
 import com.helger.kaltblut.core.source.HybridSource;
+import com.helger.kaltblut.core.validate.EHybridRuleSet;
 import com.helger.kaltblut.core.validate.EHybridSeverity;
 import com.helger.kaltblut.core.validate.EHybridValidationLayerKind;
 import com.helger.kaltblut.core.validate.HybridFinding;
@@ -51,6 +53,11 @@ import com.helger.kaltblut.testfiles.KaltblutTestFiles;
  */
 public final class VeraPdfA3ValidatorTest
 {
+  /** A reference date that selects the 2.3.2 - 2.5.2 rule set. */
+  private static final LocalDate DATE_2_5_2 = LocalDate.of (2026, 12, 1);
+  /** A reference date that selects the 2.6 rule set. */
+  private static final LocalDate DATE_2_6 = EHybridRuleSet.ZUGFERD_2_6.getEffectiveDate ();
+
   /**
    * @return a German sample with its XMP metadata removed: the invoice XML is still extractable,
    *         but veraPDF reports a <code>VERAPDF-FLAVOUR</code> error.
@@ -96,7 +103,7 @@ public final class VeraPdfA3ValidatorTest
   public void testEndToEndViaHybridValidator () throws IOException
   {
     final HybridValidator v = new HybridValidator ();
-    v.getSettings ().setCountry (EZugferdCountry.OTHER).setCheckPdfA3 (true);
+    v.getSettings ().setCountry (EZugferdCountry.OTHER).setCheckPdfA3 (true).setReferenceDate (DATE_2_5_2);
     final HybridValidationResult aRes = v.validate (HybridSource.fromClasspath (KaltblutTestFiles.ZF_2_0_1_EN16931));
     // With kaltblut-verapdf on the classpath, no SPI-missing INFO finding should be present.
     assertTrue (!aRes.hasRule ("KALTBLUT-PDFA-SPI-MISSING"));
@@ -129,7 +136,7 @@ public final class VeraPdfA3ValidatorTest
   public void testDePdfADowngrade_ExplicitCountry () throws IOException
   {
     final HybridValidator v = new HybridValidator ();
-    v.getSettings ().setCountry (EZugferdCountry.DE).setCheckPdfA3 (true);
+    v.getSettings ().setCountry (EZugferdCountry.DE).setCheckPdfA3 (true).setReferenceDate (DATE_2_5_2);
     final HybridValidationResult aRes = v.validate (HybridSource.fromBytes (_sampleWithoutXmp (KaltblutTestFiles.ZF_2_0_1_EN16931)));
     final ICommonsList <HybridFinding> aPdfA = aRes.getLayer (EHybridValidationLayerKind.PDF_A3).getAllFindings ();
     assertFalse (aPdfA.isEmpty ());
@@ -139,11 +146,27 @@ public final class VeraPdfA3ValidatorTest
   }
 
   @Test
+  public void testDePdfADowngrade_NotFrom26 () throws IOException
+  {
+    // From ZUGFeRD 2.6 BR-FX-DE-03 no longer downgrades the PDF/A-3 errors
+    final HybridValidator v = new HybridValidator ();
+    v.getSettings ().setCountry (EZugferdCountry.DE).setCheckPdfA3 (true).setReferenceDate (DATE_2_6);
+    final HybridValidationResult aRes = v.validate (HybridSource.fromBytes (_sampleWithoutXmp (KaltblutTestFiles.ZF_2_0_1_EN16931)));
+    assertTrue (aRes.hasErrorRule ("VERAPDF-FLAVOUR"));
+    // The missing XMP extension schema (BR-HYBRID-03) is downgraded instead
+    assertEquals (EHybridSeverity.WARNING, aRes.findByRuleID ("BR-HYBRID-03").getSeverity ());
+  }
+
+  @Test
   public void testDePdfADowngrade_AutoDetectedDomestic () throws IOException
   {
     // Seller and buyer are both in DE
     final HybridValidator v = new HybridValidator ();
-    v.getSettings ().setCountry (EZugferdCountry.OTHER).setCheckPdfA3 (true).setReadXmlContext (true);
+    v.getSettings ()
+     .setCountry (EZugferdCountry.OTHER)
+     .setCheckPdfA3 (true)
+     .setReadXmlContext (true)
+     .setReferenceDate (DATE_2_5_2);
     final HybridValidationResult aRes = v.validate (HybridSource.fromBytes (_sampleWithoutXmp (KaltblutTestFiles.ZF_2_0_1_EN16931)));
     assertNotNull (aRes.findByRuleID ("KALTBLUT-COUNTRY-AUTO"));
     assertFalse (aRes.hasErrorRule ("VERAPDF-FLAVOUR"));
@@ -155,7 +178,11 @@ public final class VeraPdfA3ValidatorTest
   {
     // Seller is in DE and the MINIMUM sample has no buyer country, which is treated as DE
     final HybridValidator v = new HybridValidator ();
-    v.getSettings ().setCountry (EZugferdCountry.OTHER).setCheckPdfA3 (true).setReadXmlContext (true);
+    v.getSettings ()
+     .setCountry (EZugferdCountry.OTHER)
+     .setCheckPdfA3 (true)
+     .setReadXmlContext (true)
+     .setReferenceDate (DATE_2_5_2);
     final HybridValidationResult aRes = v.validate (HybridSource.fromBytes (_sampleWithoutXmp (KaltblutTestFiles.ZF_2_3_MINIMUM)));
     assertTrue (aRes.findByRuleID ("KALTBLUT-COUNTRY-AUTO").getMessage ().contains ("treated as DE"));
     assertFalse (aRes.hasErrorRule ("VERAPDF-FLAVOUR"));
