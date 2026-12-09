@@ -120,7 +120,7 @@ public final class HybridValidatorSettings
    * @return whether to apply the <code>BR-FX-DE-03</code> downgrade.
    * @deprecated Use {@link #isApplyDeDowngrade()} instead, which also covers the 2.6 semantics.
    */
-  @Deprecated (forRemoval = true, since = "1.0.1")
+  @Deprecated (forRemoval = true, since = "1.1.0")
   public boolean isApplyDePdfADowngrade ()
   {
     return isApplyDeDowngrade ();
@@ -133,7 +133,7 @@ public final class HybridValidatorSettings
    * @deprecated Use {@link #setApplyDeDowngrade(boolean)} instead, which also covers the 2.6
    *             semantics.
    */
-  @Deprecated (forRemoval = true, since = "1.0.1")
+  @Deprecated (forRemoval = true, since = "1.1.0")
   @NonNull
   public HybridValidatorSettings setApplyDePdfADowngrade (final boolean bApplyDePdfADowngrade)
   {

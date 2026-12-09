@@ -472,7 +472,7 @@ Apache License, Version 2.0.
 
 ## News and Noteworthy
 
-v1.0.1 - work in progress
+v1.1.0 - 2026-12-09
 * Added support for ZUGFeRD 2.6 / Factur-X 1.10 (`docs/2.6.md`, `docs/comparison.md`)
 * The BR-HYBRID rule set is now selected by a reference date (`HybridValidatorSettings.setReferenceDate`, CLI `--reference-date`, default: today). The new enum `EHybridRuleSet` applies the ZUGFeRD 2.6 rules from 2027-01-04:
   * BR-HYBRID-11 and BR-HYBRID-14 are reported as errors instead of warnings
