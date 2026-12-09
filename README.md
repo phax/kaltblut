@@ -14,9 +14,8 @@ specification rules — including PDF/A-3 conformance via [veraPDF](https://vera
 XML-side business rules (cardinalities, EN 16931 rules, code lists ...) are out of scope for this
 project; use [phive-rules-zugferd](https://github.com/phax/phive-rules) for those.
 
-Per-version requirements analysis used to design this library lives under
-[`docs/`](docs/). See
-[`docs/comparison.md`](docs/comparison.md) for a cross-version overview
+Per-version requirements analysis used to design this library lives under [`docs/`](docs/).
+See [`docs/comparison.md`](docs/comparison.md) for a cross-version overview
 of every PDF carrier rule from ZUGFeRD 1.0 (2014) through Factur-X 1.10 / ZUGFeRD 2.6 (2026-12-08).
 
 ## Supported Versions
@@ -60,17 +59,16 @@ that each spec generation permits:
 
 Notes:
 
-- `COMFORT` is the ZUGFeRD 1.0 name of the EN 16931-compliant core profile; from 2.0.1 onward the
-  XMP value for it is `EN 16931`. `EZugferdProfile.getFromIDOrNull` additionally tolerates the
-  unspaced `EN16931` spelling found in the wild.
+- `COMFORT` is the ZUGFeRD 1.0 name of the EN 16931-compliant core profile; from 2.0.1 onward the XMP value for it is `EN 16931`.
+  `EZugferdProfile.getFromIDOrNull` additionally tolerates the unspaced `EN16931` spelling found in the wild.
 - `MINIMUM` and `BASIC WL` were introduced in 2.0.1 — ZUGFeRD 1.0 knows neither.
-- `XRECHNUNG` was introduced in 2.2 as a reference profile; it changes the embedded XML name from
-  `factur-x.xml` to `xrechnung.xml`. The legacy `zugferd.de` XMP extension schemas (2.1 Supplement B
+- `XRECHNUNG` was introduced in 2.2 as a reference profile; it changes the embedded XML name from `factur-x.xml` to `xrechnung.xml`.
+  The legacy `zugferd.de` XMP extension schemas (2.1 Supplement B
   and the deprecated variant retained in 2.2 → 2.6) never permit `XRECHNUNG`.
 - Country restrictions on top of the table, enforced by `HybridValidator` from `EZugferdCountry`:
   DE↔DE must not use `MINIMUM` (BR-HYBRID-DE-01) or `BASIC WL` (BR-HYBRID-DE-02), FR↔FR must not
-  use `XRECHNUNG` (BR-HYBRID-FR-01). Numbered from 2.3.2 onward; earlier generations state the same
-  substance in prose.
+  use `XRECHNUNG` (BR-HYBRID-FR-01).
+  Numbered from 2.3.2 onward; earlier generations state the same substance in prose.
 - Detection is deliberately version-agnostic: `HybridInspector.detectProfile` maps whatever
   `ConformanceLevel` string is present onto `EZugferdProfile`, and BR-HYBRID-07 only checks
   membership in the code list — it does not reject a profile that postdates the detected flavor.
@@ -100,14 +98,15 @@ As a bonus, *kaltblütig* in everyday German also means "cool-headed" — a usef
 
 This is a multi-module Maven project:
 
-- `kaltblut-core` — the library. Source abstraction, model, inspector, extractor, validator.
-  Classes live under `com.helger.kaltblut.core.*`. Emits tracing spans through the vendor-neutral
-  [ph-telemetry](https://github.com/phax/ph-telemetry) facade — no OpenTelemetry dependency (see
-  [Telemetry](#telemetry-opentelemetry)).
+- `kaltblut-core` — the library.
+  Source abstraction, model, inspector, extractor, validator.
+  Classes live under `com.helger.kaltblut.core.*`.
+  Emits tracing spans through the vendor-neutral [ph-telemetry](https://github.com/phax/ph-telemetry) facade — no OpenTelemetry dependency (see [Telemetry](#telemetry-opentelemetry)).
 - `kaltblut-testfiles` — shared test fixtures (sample PDFs + classpath-resource locator).
-- `kaltblut-verapdf` — PDF/A-3 validation adapter that wires veraPDF to the
-  `IPdfA3ValidatorSPI` SPI. Optional; pull it in only if you need PDF/A-3 conformance checks.
-- `kaltblut-cli` — the command-line client (picocli). Builds a standalone fat JAR; contains the
+- `kaltblut-verapdf` — PDF/A-3 validation adapter that wires veraPDF to the `IPdfA3ValidatorSPI` SPI.
+  Optional; pull it in only if you need PDF/A-3 conformance checks.
+- `kaltblut-cli` — the command-line client (picocli).
+  Builds a standalone fat JAR; contains the
   `Dockerfile` of the Docker image (see [Docker](#docker)).
 - `kaltblut-bom` — Bill of Materials that pins the versions of all published library artifacts
   (`kaltblut-core`, `kaltblut-verapdf`, `kaltblut-testfiles`).
@@ -116,7 +115,8 @@ This is a multi-module Maven project:
 
 ### `IHybridSource` — the input abstraction
 
-All public entry points take a source. Use one of the `HybridSource` factories:
+All public entry points take a source.
+Use one of the `HybridSource` factories:
 
 ```java
 import com.helger.kaltblut.core.source.HybridSource;
@@ -132,9 +132,11 @@ IHybridSource s7 = HybridSource.fromClasspath ("samples/invoice.pdf");       // 
 ```
 
 `IHybridSource` is byte-array-centric: the contract is `byte[] getBytes() throws IOException`,
-plus `long getSize()` and `String getName()` as diagnostic hints. PDFBox 3 needs random access
+plus `long getSize()` and `String getName()` as diagnostic hints.
+PDFBox 3 needs random access
 and every Kaltblut operation eventually needs the complete PDF in memory, so distinguishing
-single-read from multi-read inputs added API surface without value. Implementations may read
+single-read from multi-read inputs added API surface without value.
+Implementations may read
 lazily on first call and cache the result; callers must not mutate the returned array.
 
 `HybridSource.fromUrl` only accepts `http` and `https` URLs and applies sensible connect / read
@@ -474,7 +476,8 @@ Apache License, Version 2.0.
 
 v1.1.0 - 2026-12-09
 * Added support for ZUGFeRD 2.6 / Factur-X 1.10 (`docs/2.6.md`, `docs/comparison.md`)
-* The BR-HYBRID rule set is now selected by a reference date (`HybridValidatorSettings.setReferenceDate`, CLI `--reference-date`, default: today). The new enum `EHybridRuleSet` applies the ZUGFeRD 2.6 rules from 2027-01-04:
+* The BR-HYBRID rule set is now selected by a reference date (`HybridValidatorSettings.setReferenceDate`, CLI `--reference-date`, default: today).
+  The new enum `EHybridRuleSet` applies the ZUGFeRD 2.6 rules from 2027-01-04:
   * BR-HYBRID-11 and BR-HYBRID-14 are reported as errors instead of warnings
   * BR-HYBRID-10 is no longer reported for XRECHNUNG and the legacy ZUGFeRD XMP schemas
   * The XMP namespace `urn:factur-x:pdfa:CrossIndustryDocument:1p0#` is reported as a BR-HYBRID-04 error instead of a warning
