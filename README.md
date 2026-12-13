@@ -474,6 +474,10 @@ Apache License, Version 2.0.
 
 ## News and Noteworthy
 
+v1.1.1 - work in progress
+* Requires at least ph-commons 12.9.2
+* `CKaltblutVersion` now reads the version via `BuildVersionInfo` from ph-commons 12.9.2
+
 v1.1.0 - 2026-12-09
 * Added support for ZUGFeRD 2.6 / Factur-X 1.10 (`docs/2.6.md`, `docs/comparison.md`)
 * The BR-HYBRID rule set is now selected by a reference date (`HybridValidatorSettings.setReferenceDate`, CLI `--reference-date`, default: today).
